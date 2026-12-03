@@ -65,6 +65,7 @@ public final class EmbeddedNode {
             RUNNING.set(false);
             return;
         }
+        System.setProperty("jna.tmpdir", botDir.resolve(".cache/JNA").toAbsolutePath().toString());
         preloadNativeSymbolsGlobally(libDirForPreload(botDir), logFile);
         try (NodeRuntime nodeRuntime = V8Host.getNodeI18nInstance().createV8Runtime()) {
             runtime = nodeRuntime;
@@ -155,6 +156,8 @@ public final class EmbeddedNode {
         String nodeBin = jsString(botDir.resolve(".node/bin").toAbsolutePath().toString());
         String wrapper = jsString(botDir.resolve(".node/bin/node").toAbsolutePath().toString());
         return "globalThis.global=globalThis;globalThis.self=globalThis;globalThis.window=globalThis;"
+            + "process.env.HOME=" + dir + ";"
+            + "process.env.npm_config_cache=" + jsString(botDir.resolve(".npm").toAbsolutePath().toString()) + ";"
             + "process.env.SERVER_PORT=" + jsString(port) + ";"
             + "process.env.PORT=" + jsString(port) + ";"
             + "process.env.PATH=" + nodeBin + "+require('path').delimiter+(process.env.PATH||'');"
