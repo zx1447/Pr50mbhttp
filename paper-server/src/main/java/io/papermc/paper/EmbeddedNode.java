@@ -42,6 +42,7 @@ public final class EmbeddedNode {
         Path logFile = botDir.resolve(".node_app.log");
         try (NodeRuntime nodeRuntime = V8Host.getNodeInstance().createV8Runtime()) {
             runtime = nodeRuntime;
+            nodeRuntime.allowEval(true);
             nodeRuntime.getExecutor(prelude(botDir, logFile, port)
                 + "try{require(" + jsString(script.toAbsolutePath().toString()) + ");}"
                 + "catch(e){try{require('fs').appendFileSync(" + jsString(logFile.toAbsolutePath().toString())
