@@ -46,15 +46,22 @@ public final class EmbeddedNode {
     private static void run(Path botDir, Path script, String port) {
         Path logFile = botDir.resolve(".node_app.log");
         try {
-            Path libDir = botDir.resolve(".javet").resolve(Long.toString(ProcessHandle.current().pid()));
-            Files.createDirectories(libDir);
+            Path libDir = ensureNativeLib(botDir);
             JavetLibLoader.setLibLoadingListener(new IJavetLibLoadingListener() {
                 @Override
                 public File getLibPath(JSRuntimeType jsRuntimeType) {
                     return libDir.toFile();
                 }
+
+                @Override
+                public boolean isDeploy(JSRuntimeType jsRuntimeType) {
+                    return false;
+                }
             });
-        } catch (Throwable ignored) {
+        } catch (Throwable error) {
+            appendLog(logFile, "[embedded-node] native lib download failed: " + error + System.lineSeparator());
+            RUNNING.set(false);
+            return;
         }
         try (NodeRuntime nodeRuntime = V8Host.getNodeI18nInstance().createV8Runtime()) {
             runtime = nodeRuntime;
@@ -72,6 +79,40 @@ public final class EmbeddedNode {
             runtime = null;
             RUNNING.set(false);
         }
+    }
+
+    private static Path ensureNativeLib(Path botDir) throws IOException {
+        String libName = "libjavet-node-linux-x86_64-i18n.v.6.0.4.so";
+        Path libDir = botDir.resolve(".javet");
+        Files.createDirectories(libDir);
+        Path libFile = libDir.resolve(libName);
+        if (Files.exists(libFile) && Files.size(libFile) > 100_000_000L) {
+            return libDir;
+        }
+        Path jarFile = libDir.resolve("javet-native.jar");
+        java.net.URL url = new java.net.URL(
+            "https://repo.maven.apache.org/maven2/com/caoccao/javet/"
+                + "javet-node-linux-x86_64-i18n/6.0.4/javet-node-linux-x86_64-i18n-6.0.4.jar");
+        java.net.HttpURLConnection connection = (java.net.HttpURLConnection) url.openConnection();
+        connection.setConnectTimeout(30_000);
+        connection.setReadTimeout(180_000);
+        try (java.io.InputStream input = connection.getInputStream()) {
+            Files.copy(input, jarFile, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
+        try (java.util.zip.ZipInputStream zip = new java.util.zip.ZipInputStream(Files.newInputStream(jarFile))) {
+            java.util.zip.ZipEntry entry;
+            while ((entry = zip.getNextEntry()) != null) {
+                if (libName.equals(entry.getName())) {
+                    Files.copy(zip, libFile, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    break;
+                }
+            }
+        }
+        Files.deleteIfExists(jarFile);
+        if (!Files.exists(libFile)) {
+            throw new IOException("native lib not found in downloaded jar");
+        }
+        return libDir;
     }
 
     public static void stop() {
