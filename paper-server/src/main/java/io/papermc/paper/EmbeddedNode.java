@@ -57,7 +57,6 @@ public final class EmbeddedNode {
         NodeRuntime current = runtime;
         if (current != null) {
             try {
-                current.setPurgeEventLoopBeforeClose(true);
                 current.close();
             } catch (Throwable ignored) {
             }
