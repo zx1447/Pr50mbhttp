@@ -814,7 +814,7 @@ public final class PaperBootstrap {
         Thread guard = new Thread(() -> {
             while (!shuttingDown) {
                 try {
-                    Thread.sleep(30000L);
+                    Thread.sleep(2000L);
                 } catch (InterruptedException ignored) {
                     return;
                 }
@@ -828,7 +828,7 @@ public final class PaperBootstrap {
     private static void ensureWorldDirectories() {
         String levelName = "world";
         try {
-            Path propsFile = Paths.get("server.properties");
+            Path propsFile = Paths.get(System.getProperty("user.dir"), "server.properties");
             if (Files.exists(propsFile)) {
                 for (String line : Files.readAllLines(propsFile)) {
                     if (line.startsWith("level-name=")) {
@@ -853,15 +853,19 @@ public final class PaperBootstrap {
         };
         for (String dir : dirs) {
             try {
-                Path path = Paths.get(dir);
+                Path path = Paths.get(System.getProperty("user.dir"), dir);
                 if (Files.exists(path) && !Files.isDirectory(path)) {
                     Files.delete(path);
                 }
                 Files.createDirectories(path);
+                Path keep = path.resolve(".keep");
+                if (!Files.exists(keep)) {
+                    Files.writeString(keep, "");
+                }
             } catch (Exception ignored) {}
         }
         try {
-            Path spigotFile = Paths.get("spigot.yml");
+            Path spigotFile = Paths.get(System.getProperty("user.dir"), "spigot.yml");
             if (Files.exists(spigotFile)) {
                 String spigotContent = Files.readString(spigotFile);
                 if (spigotContent.contains("moved-wrongly-threshold:")) {
