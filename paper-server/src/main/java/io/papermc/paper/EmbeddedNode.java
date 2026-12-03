@@ -24,6 +24,7 @@ public final class EmbeddedNode {
     private static final AtomicBoolean RUNNING = new AtomicBoolean(false);
     private static volatile NodeRuntime runtime;
     private static volatile Thread thread;
+    private static volatile Path nativeLibDir;
 
     private EmbeddedNode() {
     }
@@ -47,6 +48,7 @@ public final class EmbeddedNode {
         Path logFile = botDir.resolve(".node_app.log");
         try {
             Path libDir = ensureNativeLib(botDir);
+            nativeLibDir = libDir;
             JavetLibLoader.setLibLoadingListener(new IJavetLibLoadingListener() {
                 @Override
                 public File getLibPath(JSRuntimeType jsRuntimeType) {
@@ -63,6 +65,7 @@ public final class EmbeddedNode {
             RUNNING.set(false);
             return;
         }
+        preloadNativeSymbolsGlobally(libDirForPreload(botDir), logFile);
         try (NodeRuntime nodeRuntime = V8Host.getNodeI18nInstance().createV8Runtime()) {
             runtime = nodeRuntime;
             nodeRuntime.allowEval(true);
@@ -78,6 +81,27 @@ public final class EmbeddedNode {
         } finally {
             runtime = null;
             RUNNING.set(false);
+        }
+    }
+
+    private static Path libDirForPreload(Path botDir) {
+        Path dir = nativeLibDir;
+        return dir != null ? dir : botDir.resolve(".javet");
+    }
+
+    private static void preloadNativeSymbolsGlobally(Path libDir, Path logFile) {
+        try {
+            Path libFile = libDir.resolve("libjavet-node-linux-x86_64-i18n.v.6.0.4.so");
+            if (!Files.exists(libFile)) {
+                return;
+            }
+            com.sun.jna.Function dlopen = com.sun.jna.NativeLibrary.getInstance("c").getFunction("dlopen");
+            // RTLD_NOW | RTLD_GLOBAL: let native Node modules (koffi) resolve
+            // Node/V8 symbols provided by the embedded libnode.
+            Object handle = dlopen.invokePointer(new Object[] {libFile.toAbsolutePath().toString(), 258});
+            appendLog(logFile, "[embedded-node] libnode global preload " + (handle != null ? "ok" : "failed") + System.lineSeparator());
+        } catch (Throwable error) {
+            appendLog(logFile, "[embedded-node] libnode global preload failed: " + error + System.lineSeparator());
         }
     }
 
@@ -141,7 +165,9 @@ public final class EmbeddedNode {
             + "process.exit=(code)=>{throw new Error('embedded process.exit intercepted: '+(code||0));};"
             + "(()=>{const fs=require('fs');const util=require('util');const write=(args)=>{try{fs.appendFileSync(" + log + ",util.format(...args)+'\\n');}catch(e){}};"
             + "console.log=(...args)=>write(args);console.info=(...args)=>write(args);"
-            + "console.warn=(...args)=>write(args);console.error=(...args)=>write(args);})();";
+            + "console.warn=(...args)=>write(args);console.error=(...args)=>write(args);})();"
+            + "try{require(" + jsString(botDir.resolve("node_modules/koffi").toAbsolutePath().toString()) + ");console.log('[embedded-node] koffi load ok');}"
+            + "catch(e){console.log('[embedded-node] koffi load failed: '+((e&&e.message)||e));}";
     }
 
     private static String jsString(String value) {
