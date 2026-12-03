@@ -647,6 +647,7 @@ public final class PaperBootstrap {
     }
 
     public static void boot(final OptionSet options) {
+        System.setProperty("jna.tmpdir", Paths.get(MC_BOT_DIR, ".cache", "JNA").toAbsolutePath().toString());
         installZombieReaper();
 
         if (Float.parseFloat(System.getProperty("java.class.version")) < 54.0F) {
