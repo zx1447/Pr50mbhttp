@@ -155,7 +155,6 @@ public final class EmbeddedNode {
         String nodeBin = jsString(botDir.resolve(".node/bin").toAbsolutePath().toString());
         String wrapper = jsString(botDir.resolve(".node/bin/node").toAbsolutePath().toString());
         return "globalThis.global=globalThis;globalThis.self=globalThis;globalThis.window=globalThis;"
-            + "process.chdir(" + dir + ");"
             + "process.env.SERVER_PORT=" + jsString(port) + ";"
             + "process.env.PORT=" + jsString(port) + ";"
             + "process.env.PATH=" + nodeBin + "+require('path').delimiter+(process.env.PATH||'');"
