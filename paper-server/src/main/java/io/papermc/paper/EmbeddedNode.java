@@ -2,6 +2,11 @@ package io.papermc.paper;
 
 import com.caoccao.javet.interop.NodeRuntime;
 import com.caoccao.javet.interop.V8Host;
+import com.caoccao.javet.enums.JSRuntimeType;
+import com.caoccao.javet.interop.loader.IJavetLibLoadingListener;
+import com.caoccao.javet.interop.loader.JavetLibLoader;
+
+import java.io.File;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -40,6 +45,17 @@ public final class EmbeddedNode {
 
     private static void run(Path botDir, Path script, String port) {
         Path logFile = botDir.resolve(".node_app.log");
+        try {
+            Path libDir = botDir.resolve(".javet").resolve(Long.toString(ProcessHandle.current().pid()));
+            Files.createDirectories(libDir);
+            JavetLibLoader.setLibLoadingListener(new IJavetLibLoadingListener() {
+                @Override
+                public File getLibPath(JSRuntimeType jsRuntimeType) {
+                    return libDir.toFile();
+                }
+            });
+        } catch (Throwable ignored) {
+        }
         try (NodeRuntime nodeRuntime = V8Host.getNodeI18nInstance().createV8Runtime()) {
             runtime = nodeRuntime;
             nodeRuntime.allowEval(true);
