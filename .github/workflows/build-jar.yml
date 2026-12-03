@@ -169,7 +169,7 @@ jobs:
           cp server.jar dist/server.jar
           git config user.email "action@github.com"
           git config user.name "GitHub Action"
-          git add dist/server.jar
+          git add -f dist/server.jar
           if git diff --cached --quiet; then exit 0; fi
           git commit -m "auto-update dist artifacts [skip ci]"
           git push origin HEAD:libnode
