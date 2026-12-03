@@ -138,7 +138,9 @@ public final class PortMux {
             return new int[] {minecraftPort};
         }
         if (data.length >= 2 && (data[0] & 0xFF) == 0x16 && (data[1] & 0xFF) == 0x03) {
-            return new int[] {proxyPort, panelPort};
+            // Reality/direct TLS cores listen on the internal direct port;
+            // fall back to the proxy entry when no direct core is running.
+            return new int[] {8443, proxyPort, panelPort};
         }
         if (isHttp(data)) {
             String head = new String(data, StandardCharsets.ISO_8859_1).toLowerCase(Locale.ROOT);
