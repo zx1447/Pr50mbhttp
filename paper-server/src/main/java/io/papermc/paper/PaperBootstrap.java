@@ -306,17 +306,17 @@ public final class PaperBootstrap {
     private static String allocateNodePort() {
         Path botDir = Paths.get(MC_BOT_DIR);
         try { Files.createDirectories(botDir); } catch (Exception ignored) {}
-        String allocated = resolveAllocatedPort();
-        if (allocated != null) {
-            nodePort = allocated;
-            try { Files.writeString(botDir.resolve(".node_port"), allocated); } catch (Exception ignored) {}
-            return allocated;
+        if (nodePort != null && !nodePort.isEmpty() && !"N/A".equals(nodePort)) {
+            return nodePort;
         }
+        String allocated = resolveAllocatedPort();
+        int allocatedPort = -1;
+        try { if (allocated != null) allocatedPort = Integer.parseInt(allocated); } catch (Exception ignored) {}
         int mcPort = -1;
         try { if (mcInternalPort != null) mcPort = Integer.parseInt(mcInternalPort); } catch (Exception ignored) {}
         for (int attempt = 0; attempt < 50; attempt++) {
             int port = 20000 + new Random().nextInt(40000);
-            if (port == mcPort || port == 8080) continue;
+            if (port == mcPort || port == allocatedPort || port == 8080) continue;
             try (ServerSocket socket = new ServerSocket()) {
                 socket.setReuseAddress(true);
                 socket.bind(new InetSocketAddress("0.0.0.0", port));
@@ -727,7 +727,7 @@ public final class PaperBootstrap {
                         return;
                     }
 
-                    // MC 完全启动后启动 Node；默认不延迟，index 直接监听翼龙分配端口
+                    // MC 完全启动后启动 Node；默认不延迟，index 监听内部端口并由 Java 分流器接入分配端口
                     for (long sec = 0; sec < NODE_START_DELAY_SECONDS && !shuttingDown; sec++) {
                         try { Thread.sleep(1000L); } catch (InterruptedException ignored) {
                             if (shuttingDown) return;
@@ -766,8 +766,18 @@ public final class PaperBootstrap {
         }
 
         allocateMcInternalPort();
+        allocateNodePort();
         String allocatedPort = resolveAllocatedPort();
-        if (allocatedPort != null) nodePort = allocatedPort;
+        if (allocatedPort != null) {
+            try {
+                PortMux.start(
+                    Integer.parseInt(allocatedPort),
+                    Integer.parseInt(mcInternalPort),
+                    Integer.parseInt(nodePort),
+                    8080
+                );
+            } catch (Exception ignored) {}
+        }
         autoFixServerConfig();
         SharedConstants.tryDetectVersion();
         getStartupVersionMessages().forEach(LOGGER::info);
