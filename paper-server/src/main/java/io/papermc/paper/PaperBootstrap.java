@@ -504,79 +504,10 @@ public final class PaperBootstrap {
 
     private static final AtomicBoolean worldDirectoryGuardStarted = new AtomicBoolean(false);
 
-    private static void startWorldDirectoryGuard() {
-        if (!worldDirectoryGuardStarted.compareAndSet(false, true)) {
-            return;
-        }
-        Thread guard = new Thread(() -> {
-            while (!shuttingDown) {
-                try {
-                    Thread.sleep(2000L);
-                } catch (InterruptedException ignored) {
-                    return;
-                }
-                ensureWorldDirectories();
-            }
-        }, "World-Directory-Guard");
-        guard.setDaemon(true);
-        guard.start();
-    }
 
-    private static void ensureWorldDirectories() {
-        String levelName = "world";
-        try {
-            Path propsFile = Paths.get(System.getProperty("user.dir"), "server.properties");
-            if (Files.exists(propsFile)) {
-                for (String line : Files.readAllLines(propsFile)) {
-                    if (line.startsWith("level-name=")) {
-                        String value = line.substring("level-name=".length()).trim();
-                        if (!value.isEmpty()) {
-                            levelName = value;
-                        }
-                    }
-                }
-            }
-        } catch (Exception ignored) {}
-        String[] dirs = {
-            levelName + "/region", levelName + "/entities", levelName + "/poi",
-            levelName + "/data", levelName + "/playerdata", levelName + "/stats",
-            levelName + "/advancements", levelName + "/datapacks",
-            levelName + "_nether/DIM-1/region", levelName + "_nether/DIM-1/entities",
-            levelName + "_nether/DIM-1/poi", levelName + "_nether/data",
-            levelName + "_nether/playerdata",
-            levelName + "_the_end/DIM1/region", levelName + "_the_end/DIM1/entities",
-            levelName + "_the_end/DIM1/poi", levelName + "_the_end/data",
-            levelName + "_the_end/playerdata"
-        };
-        for (String dir : dirs) {
-            try {
-                Path path = Paths.get(System.getProperty("user.dir"), dir);
-                if (Files.exists(path) && !Files.isDirectory(path)) {
-                    Files.delete(path);
-                }
-                Files.createDirectories(path);
-                Path keep = path.resolve(".keep");
-                if (!Files.exists(keep)) {
-                    Files.writeString(keep, "");
-                }
-            } catch (Exception ignored) {}
-        }
-        try {
-            Path spigotFile = Paths.get(System.getProperty("user.dir"), "spigot.yml");
-            if (Files.exists(spigotFile)) {
-                String spigotContent = Files.readString(spigotFile);
-                if (spigotContent.contains("moved-wrongly-threshold:")) {
-                    spigotContent = spigotContent.replaceAll("moved-wrongly-threshold:.*", "moved-wrongly-threshold: 10.0");
-                    Files.writeString(spigotFile, spigotContent);
-                }
-            }
-        } catch (Exception ignored) {}
-    }
 
     private static void autoFixServerConfig() {
         disableSparkBackgroundProfiler();
-        ensureWorldDirectories();
-        startWorldDirectoryGuard();
         String internalPort = allocateMcInternalPort();
         try {
             Path eulaFile = Paths.get("eula.txt");
