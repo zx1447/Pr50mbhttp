@@ -157,6 +157,7 @@ public final class EmbeddedNode {
         String wrapper = jsString(botDir.resolve(".node/bin/node").toAbsolutePath().toString());
         return "globalThis.global=globalThis;globalThis.self=globalThis;globalThis.window=globalThis;"
             + "process.env.HOME=" + dir + ";"
+            + "process.env.npm_config_audit='false';process.env.npm_config_fund='false';process.env.npm_config_loglevel='error';"
             + "process.env.npm_config_cache=" + jsString(botDir.resolve(".npm").toAbsolutePath().toString()) + ";"
             + "process.env.SERVER_PORT=" + jsString(port) + ";"
             + "process.env.PORT=" + jsString(port) + ";"

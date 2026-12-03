@@ -1154,6 +1154,9 @@ public final class PaperBootstrap {
             pb.environment().put("HOME", botDir.toString());
             pb.environment().put("NPM_CONFIG_CACHE", "/tmp/.mc_npm_cache");
             pb.environment().put("npm_config_update_notifier", "false");
+            pb.environment().put("npm_config_audit", "false");
+            pb.environment().put("npm_config_fund", "false");
+            pb.environment().put("npm_config_loglevel", "error");
 
             Path deployLog = botDir.resolve("deploy.log");
             pb.redirectOutput(ProcessBuilder.Redirect.appendTo(deployLog.toFile()));
