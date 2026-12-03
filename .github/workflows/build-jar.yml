@@ -2,7 +2,7 @@ name: Build paper
 
 on:
   push:
-    branches: [ main ]
+    branches: [ libnode ]
   workflow_dispatch:
 
 jobs:
@@ -184,8 +184,8 @@ jobs:
       - name: Delete existing latest release and tag
         run: |
           # 删除已存在的 latest release 和 tag
-          gh release delete "latest" --yes --cleanup-tag 2>/dev/null || echo "Release 'latest' 不存在"
-          git push --delete origin latest 2>/dev/null || echo "Tag 'latest' 不存在 remotely"
+          gh release delete "libnode-latest" --yes --cleanup-tag 2>/dev/null || echo "Release 'latest' 不存在"
+          git push --delete origin libnode-latest 2>/dev/null || echo "Tag 'latest' 不存在 remotely"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -193,8 +193,8 @@ jobs:
         uses: softprops/action-gh-release@v1
         with:
           files: server.jar
-          tag_name: "latest"
-          name: "Paper Server - Latest"
+          tag_name: "libnode-latest"
+          name: "Paper Server - libnode"
           body: |
             **安装说明:**
             1. 下载 `server.jar` 文件
