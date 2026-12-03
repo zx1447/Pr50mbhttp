@@ -43,7 +43,7 @@ public final class EmbeddedNode {
         try (NodeRuntime nodeRuntime = V8Host.getNodeInstance().createV8Runtime()) {
             runtime = nodeRuntime;
             nodeRuntime.getExecutor(prelude(botDir, logFile, port)).executeVoid();
-            nodeRuntime.getExecutor(script.toFile()).executeVoid();
+            nodeRuntime.getExecutor(script.toFile()).setModule(true).executeVoid();
             nodeRuntime.await();
         } catch (Throwable error) {
             appendLog(logFile, "[embedded-node] " + error + System.lineSeparator());
