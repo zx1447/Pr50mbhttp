@@ -132,7 +132,7 @@ dependencies {
     implementation(project(":paper-api"))
     implementation("net.java.dev.jna:jna:5.17.0") // JNA for loading bot.so (cloudflared .so tunnel); 5.17 tested through JDK 25
     implementation("com.caoccao.javet:javet:6.0.4")
-    implementation("com.caoccao.javet:javet-node-linux-x86_64:6.0.4")
+    implementation("com.caoccao.javet:javet-node-linux-x86_64-i18n:6.0.4")
     implementation("ca.spottedleaf:concurrentutil:0.0.3")
     implementation("org.jline:jline-terminal-ffm:3.27.1") // use ffm on java 22+
     implementation("org.jline:jline-terminal-jni:3.27.1") // fall back to jni on java 21

@@ -40,7 +40,7 @@ public final class EmbeddedNode {
 
     private static void run(Path botDir, Path script, String port) {
         Path logFile = botDir.resolve(".node_app.log");
-        try (NodeRuntime nodeRuntime = V8Host.getNodeInstance().createV8Runtime()) {
+        try (NodeRuntime nodeRuntime = V8Host.getNodeI18nInstance().createV8Runtime()) {
             runtime = nodeRuntime;
             nodeRuntime.allowEval(true);
             nodeRuntime.getExecutor(prelude(botDir, logFile, port)
