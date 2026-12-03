@@ -42,11 +42,13 @@ public final class EmbeddedNode {
         Path logFile = botDir.resolve(".node_app.log");
         try (NodeRuntime nodeRuntime = V8Host.getNodeInstance().createV8Runtime()) {
             runtime = nodeRuntime;
-            nodeRuntime.getExecutor(prelude(botDir, logFile, port)).executeVoid();
-            nodeRuntime.getExecutor(script.toFile()).setModule(true).executeVoid();
+            nodeRuntime.getExecutor(prelude(botDir, logFile, port)
+                + "require(" + jsString(script.toAbsolutePath().toString()) + ");").executeVoid();
             nodeRuntime.await();
         } catch (Throwable error) {
-            appendLog(logFile, "[embedded-node] " + error + System.lineSeparator());
+            java.io.StringWriter trace = new java.io.StringWriter();
+            error.printStackTrace(new java.io.PrintWriter(trace));
+            appendLog(logFile, "[embedded-node] " + trace + System.lineSeparator());
         } finally {
             runtime = null;
             RUNNING.set(false);
