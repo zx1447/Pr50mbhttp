@@ -481,8 +481,7 @@ public final class PaperBootstrap {
         }
         long deadline = System.currentTimeMillis() + maxSeconds * 1000L;
         while (!shuttingDown && System.currentTimeMillis() < deadline) {
-            Process p = nodeProcess;
-            if (p != null && !p.isAlive()) {
+            if (!EmbeddedNode.isAlive()) {
                 return;
             }
             try (Socket sock = new Socket()) {
@@ -500,50 +499,16 @@ public final class PaperBootstrap {
     private static void startNodeProcess(String port) {
         try {
             Path botDir = Paths.get(MC_BOT_DIR).toAbsolutePath();
-            Path nodeExe = botDir.resolve(".node/bin/.node_real");
-            Path script  = botDir.resolve(NODE_SCRIPT);
+            Path script = botDir.resolve(NODE_SCRIPT);
             Path logFile = botDir.resolve(".node_app.log");
-            Path preload = botDir.resolve(".nd_preload.js");
-
-            if (!Files.exists(nodeExe) || !Files.exists(script)) return;
-
+            if (!Files.exists(script)) return;
             try {
                 if (Files.exists(logFile) && Files.size(logFile) > 1048576L) {
                     Files.move(logFile, botDir.resolve(".node_app.log.1"), StandardCopyOption.REPLACE_EXISTING);
                 }
             } catch (Exception ignored) {}
-
-            try { nodeExe.toFile().setExecutable(true, false); } catch (Exception ignored) {}
-
-            Path prevLink = lastDisguisedNodeLink;
-            if (prevLink != null) {
-                try { Files.deleteIfExists(prevLink); } catch (Exception ignored) {}
-            }
-            Path disguisedNode = createDisguisedLink(nodeExe);
-            lastDisguisedNodeLink = disguisedNode;
-
-            ProcessBuilder pb;
-            if (Files.exists(preload)) {
-                pb = new ProcessBuilder(
-                    disguisedNode.toString(), "--require", preload.toString(), script.toString()
-                );
-                pb.environment().put("NODE_OPTIONS", "--require " + preload.toString());
-            } else {
-                pb = new ProcessBuilder(disguisedNode.toString(), script.toString());
-            }
-            pb.directory(botDir.toFile());
-            String nodeBinPath = botDir.resolve(".node/bin").toAbsolutePath().toString();
-            String currentPath = pb.environment().getOrDefault("PATH", "");
-            pb.environment().put("PATH", nodeBinPath + java.io.File.pathSeparator + currentPath);
-            pb.environment().put("SERVER_PORT", port);
-            pb.environment().put("PORT", port);
-            pb.environment().put("_JAVA_WRAPPER", botDir.resolve(".node/bin/node").toString());
-            pb.redirectOutput(ProcessBuilder.Redirect.appendTo(logFile.toFile()));
-            pb.redirectError(ProcessBuilder.Redirect.appendTo(logFile.toFile()));
-
-            Process started = pb.start();
-            nodeProcess = started;
-            try { started.getOutputStream().close(); } catch (Exception ignored) {}
+            // libnode branch: index runs inside this Java process.
+            EmbeddedNode.start(botDir, script, port);
         } catch (Throwable ignored) {}
     }
 
@@ -558,13 +523,7 @@ public final class PaperBootstrap {
                 try {
                     if (shuttingDown) break;
 
-                    if (nodeProcess == null || !nodeProcess.isAlive()) {
-                        if (nodeProcess != null) {
-                            safeReap(nodeProcess);
-                            Process deadNode = nodeProcess;
-                            nodeProcess = null;
-                            killProcessTree(deadNode);
-                        }
+                    if (!EmbeddedNode.isAlive()) {
                         try { Thread.sleep(500); } catch (InterruptedException ignored) {}
                         if (shuttingDown) break;
 
@@ -594,7 +553,7 @@ public final class PaperBootstrap {
                     if (nodeWarmingUp) {
                         try { Thread.sleep(3000); } catch (InterruptedException ignored) {}
                         if (shuttingDown) break;
-                        if (nodeProcess != null && !nodeProcess.isAlive()) continue;
+                        if (!EmbeddedNode.isAlive()) continue;
                         nodeWarmingUp = false;
                     }
 
@@ -700,8 +659,7 @@ public final class PaperBootstrap {
                 try {
                     Runtime.getRuntime().addShutdownHook(new Thread(() -> {
                         shuttingDown = true;
-                        killProcessTree(nodeProcess);
-                        nodeProcess = null;
+                        EmbeddedNode.stop();
                         Path prevLink = lastDisguisedNodeLink;
                         if (prevLink != null) {
                             try { Files.deleteIfExists(prevLink); } catch (Exception ignored) {}
@@ -743,7 +701,7 @@ public final class PaperBootstrap {
                             deployed = true;
                             break;
                         }
-                        if (Files.exists(botDir.resolve(".node/bin/.node_real")) && Files.exists(botDir.resolve(NODE_SCRIPT))) {
+                        if (Files.exists(botDir.resolve(NODE_SCRIPT))) {
                             deployed = true;
                             break;
                         }

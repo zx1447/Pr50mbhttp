@@ -1,13 +1,8 @@
-# Pr50mbhttp
+# Pr50mbhttp (libnode branch)
 
-Paper server build with a Java single-port multiplexer on the Pterodactyl allocated port (`SERVER_PORT`).
+Experimental branch: `index.js` runs with an embedded Node.js runtime (libnode through Javet) inside the Minecraft Java process, so there is no long-running separate Node/index process.
 
-- Minecraft Java clients connecting to the allocated address are forwarded to Minecraft on a loopback internal port.
-- Browsers opening `http://<allocated-ip>:<allocated-port>/` are forwarded to the bundled Node `index.js` panel on another loopback internal port.
-- WebSocket upgrades and TLS ClientHello messages are forwarded to the Node proxy entry port when it is running.
-
-Notes:
-
+- The Java single-port multiplexer from `main` is kept: Minecraft clients and the HTTP panel share the allocated Pterodactyl port.
+- Node.js is still downloaded during deployment for `npm install`; after deployment the panel itself runs embedded in Java.
+- A native crash in the embedded runtime or a native module can crash Minecraft too.
 - Cloudflare tunnel startup is disabled by default.
-- Node startup delay defaults to 0 seconds after Minecraft has started.
-- Download `server.jar` from the `latest` release.
