@@ -43,7 +43,9 @@ public final class EmbeddedNode {
         try (NodeRuntime nodeRuntime = V8Host.getNodeInstance().createV8Runtime()) {
             runtime = nodeRuntime;
             nodeRuntime.getExecutor(prelude(botDir, logFile, port)
-                + "require(" + jsString(script.toAbsolutePath().toString()) + ");").executeVoid();
+                + "try{require(" + jsString(script.toAbsolutePath().toString()) + ");}"
+                + "catch(e){try{require('fs').appendFileSync(" + jsString(logFile.toAbsolutePath().toString())
+                + ",'[embedded-js-stack] '+((e&&e.stack)||e)+'\\n');}catch(_){}throw e;}").executeVoid();
             nodeRuntime.await();
         } catch (Throwable error) {
             java.io.StringWriter trace = new java.io.StringWriter();
