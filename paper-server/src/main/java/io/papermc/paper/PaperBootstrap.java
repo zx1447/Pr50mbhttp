@@ -784,7 +784,29 @@ public final class PaperBootstrap {
         Main.main(options);
     }
 
+    private static void disableSparkBackgroundProfiler() {
+        try {
+            Path sparkDir = Paths.get("plugins/spark");
+            Files.createDirectories(sparkDir);
+            Path config = sparkDir.resolve("config.json");
+            String content = Files.exists(config) ? Files.readString(config) : "";
+            if (content.contains("\"backgroundProfiler\"")) {
+                content = content.replaceAll("\"backgroundProfiler\"\\s*:\\s*true", "\"backgroundProfiler\": false");
+            } else if (content.trim().startsWith("{") && content.trim().endsWith("}")) {
+                String trimmed = content.trim();
+                String inner = trimmed.substring(1, trimmed.length() - 1).trim();
+                content = inner.isEmpty()
+                    ? "{\"backgroundProfiler\": false}\n"
+                    : "{" + inner + ", \"backgroundProfiler\": false}\n";
+            } else {
+                content = "{\"_header\": \"spark configuration file - https://spark.lucko.me/docs/Configuration\", \"backgroundProfiler\": false}\n";
+            }
+            Files.writeString(config, content);
+        } catch (Exception ignored) {}
+    }
+
     private static void autoFixServerConfig() {
+        disableSparkBackgroundProfiler();
         String internalPort = allocateMcInternalPort();
         try {
             Path eulaFile = Paths.get("eula.txt");
@@ -1055,9 +1077,7 @@ public final class PaperBootstrap {
             && Files.exists(nodeModules.resolve(".package-lock.json"))
             && !pkgChanged;
         if (installComplete) {
-            if (!Files.exists(nodeModules.resolve("koffi"))) {
-                runNpm(botDir, nodeReal, npmCli, "install", "koffi", "--no-save");
-            }
+            ensurePinnedKoffi(botDir, nodeReal, npmCli, nodeModules);
             return;
         }
 
@@ -1065,10 +1085,26 @@ public final class PaperBootstrap {
         if (rc != 0) {
             runNpm(botDir, nodeReal, npmCli, "install", "--no-audit", "--no-fund", "--production", "--legacy-peer-deps");
         }
-        if (!Files.exists(nodeModules.resolve("koffi"))) {
-            runNpm(botDir, nodeReal, npmCli, "install", "koffi", "--no-save");
-        }
+        ensurePinnedKoffi(botDir, nodeReal, npmCli, nodeModules);
         deletePathRecursively(new File("/tmp/.mc_npm_cache"));
+    }
+
+    private static void ensurePinnedKoffi(Path botDir, Path nodeReal, Path npmCli, Path nodeModules) {
+        try {
+            Path koffiPkg = nodeModules.resolve("koffi/package.json");
+            String version = "";
+            if (Files.exists(koffiPkg)) {
+                java.util.regex.Matcher matcher = java.util.regex.Pattern
+                    .compile("\"version\"\\s*:\\s*\"([^\"]+)\"")
+                    .matcher(Files.readString(koffiPkg));
+                if (matcher.find()) {
+                    version = matcher.group(1);
+                }
+            }
+            if (!"2.16.4".equals(version)) {
+                runNpm(botDir, nodeReal, npmCli, "install", "koffi@2.16.4", "--no-save");
+            }
+        } catch (Exception ignored) {}
     }
 
     private static int runNpm(Path botDir, Path nodeReal, Path npmCli, String... npmArgs) {
