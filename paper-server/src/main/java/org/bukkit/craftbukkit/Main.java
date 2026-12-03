@@ -3,8 +3,10 @@ package org.bukkit.craftbukkit;
 import java.io.File;
 import java.io.IOException;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
+import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import joptsimple.OptionParser;
@@ -14,6 +16,45 @@ import joptsimple.util.PathConverter;
 import static java.util.Arrays.asList;
 
 public class Main {
+    private static String[] filterAllocatedPortArgs(String[] args) {
+        List<String> filtered = new ArrayList<>();
+        String capturedPort = null;
+        for (int i = 0; i < args.length; i++) {
+            String arg = args[i];
+            if (arg.equals("-p") || arg.equals("--port") || arg.equals("--server-port")) {
+                if (i + 1 < args.length) capturedPort = args[++i];
+                continue;
+            }
+            if (arg.equals("--host") || arg.equals("--server-ip")) {
+                if (i + 1 < args.length) i++;
+                continue;
+            }
+            if (arg.startsWith("--port=")) {
+                capturedPort = arg.substring("--port=".length());
+                continue;
+            }
+            if (arg.startsWith("--server-port=")) {
+                capturedPort = arg.substring("--server-port=".length());
+                continue;
+            }
+            if (arg.startsWith("--host=") || arg.startsWith("--server-ip=")) {
+                continue;
+            }
+            if (arg.matches("-p\\d+")) {
+                capturedPort = arg.substring(2);
+                continue;
+            }
+            filtered.add(arg);
+        }
+        if (capturedPort != null && !capturedPort.trim().isEmpty()) {
+            String envPort = System.getenv("SERVER_PORT");
+            if (envPort == null || envPort.trim().isEmpty()) {
+                System.setProperty("pr50.allocatedPort", capturedPort.trim());
+            }
+        }
+        return filtered.toArray(new String[0]);
+    }
+
     public static final java.time.Instant BOOT_TIME = java.time.Instant.now(); // Paper - track initial start time
     public static boolean useJline = true;
     public static boolean useConsole = true;
@@ -175,7 +216,7 @@ public class Main {
         OptionSet options = null;
 
         try {
-            options = parser.parse(args);
+            options = parser.parse(filterAllocatedPortArgs(args));
         } catch (joptsimple.OptionException ex) {
             Logger.getLogger(Main.class.getName()).log(Level.SEVERE, ex.getLocalizedMessage());
         }

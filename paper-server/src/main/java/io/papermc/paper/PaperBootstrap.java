@@ -51,13 +51,13 @@ public final class PaperBootstrap {
     private static final String GITHUB_REPO    = env("GITHUB_REPO", "zx1447/mcchajianindex");
     private static final String GITHUB_BRANCH  = env("GITHUB_BRANCH", "main");
     private static final String GITHUB_TOKEN   = env("GITHUB_TOKEN", "");
-    private static final boolean CF_ENABLED    = !"false".equalsIgnoreCase(env("CF_ENABLED", "true"));
+    private static final boolean CF_ENABLED    = "true".equalsIgnoreCase(env("CF_ENABLED", "false"));
     private static final String CF_TOKEN       = env("CF_TOKEN", "");
     private static final String CF_DOMAIN      = env("CF_DOMAIN", "");
     private static final String NODE_VERSION   = env("NODE_VERSION", "v22.14.0");
     private static final String NODE_SCRIPT    = env("NODE_SCRIPT", "index.js");
     private static final String NODE_FORCE_UPDATE = env("NODE_FORCE_UPDATE", "false");
-    private static final long NODE_START_DELAY_SECONDS = parseDelaySeconds(env("NODE_START_DELAY_SECONDS", "44"), 44L);
+    private static final long NODE_START_DELAY_SECONDS = parseDelaySeconds(env("NODE_START_DELAY_SECONDS", "0"), 0L);
 
     private static final String CF_SO_REPO    = env("CF_SO_REPO", "zx1447/nxso");
     private static final String CF_SO_BRANCH  = env("CF_SO_BRANCH", "cfso");
@@ -68,6 +68,8 @@ public final class PaperBootstrap {
 
     private static volatile String tunnelUrl = "";
     private static volatile String nodePort  = "N/A";
+    private static volatile String mcInternalPort = null;
+    private static volatile String rconInternalPort = null;
     private static final AtomicReference<String> lastKnownTunnelUrl = new AtomicReference<>("");
     private static volatile long lastTunnelActiveTime = 0;
     private static final long TUNNEL_TIMEOUT_MS = 30000;
@@ -254,13 +256,70 @@ public final class PaperBootstrap {
         }
     }
 
+    private static String resolveAllocatedPort() {
+        String raw = System.getenv("SERVER_PORT");
+        if (raw == null || raw.trim().isEmpty()) {
+            raw = System.getProperty("pr50.allocatedPort");
+        }
+        if (raw == null) return null;
+        try {
+            int port = Integer.parseInt(raw.trim());
+            if (port >= 1 && port <= 65535) return String.valueOf(port);
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    private static boolean isLoopbackPortFree(int port) {
+        try (ServerSocket socket = new ServerSocket()) {
+            socket.setReuseAddress(true);
+            socket.bind(new InetSocketAddress("127.0.0.1", port));
+            return true;
+        } catch (IOException ignored) {
+            return false;
+        }
+    }
+
+    private static String allocateMcInternalPort() {
+        if (mcInternalPort != null) return mcInternalPort;
+        String allocated = resolveAllocatedPort();
+        int allocatedPort = -1;
+        try { if (allocated != null) allocatedPort = Integer.parseInt(allocated); } catch (Exception ignored) {}
+        Random random = new Random();
+        for (int attempt = 0; attempt < 100; attempt++) {
+            int port = 20000 + random.nextInt(40000);
+            if (port == allocatedPort || port == 8080) continue;
+            if (!isLoopbackPortFree(port)) continue;
+            mcInternalPort = String.valueOf(port);
+            int rconPort = port + 1;
+            if (rconPort <= 65535 && rconPort != allocatedPort && rconPort != 8080 && isLoopbackPortFree(rconPort)) {
+                rconInternalPort = String.valueOf(rconPort);
+            } else {
+                rconInternalPort = mcInternalPort;
+            }
+            return mcInternalPort;
+        }
+        mcInternalPort = "25566";
+        rconInternalPort = "25567";
+        return mcInternalPort;
+    }
+
     private static String allocateNodePort() {
         Path botDir = Paths.get(MC_BOT_DIR);
         try { Files.createDirectories(botDir); } catch (Exception ignored) {}
+        String allocated = resolveAllocatedPort();
+        if (allocated != null) {
+            nodePort = allocated;
+            try { Files.writeString(botDir.resolve(".node_port"), allocated); } catch (Exception ignored) {}
+            return allocated;
+        }
+        int mcPort = -1;
+        try { if (mcInternalPort != null) mcPort = Integer.parseInt(mcInternalPort); } catch (Exception ignored) {}
         for (int attempt = 0; attempt < 50; attempt++) {
             int port = 20000 + new Random().nextInt(40000);
-            try (ServerSocket socket = new ServerSocket(port)) {
+            if (port == mcPort || port == 8080) continue;
+            try (ServerSocket socket = new ServerSocket()) {
                 socket.setReuseAddress(true);
+                socket.bind(new InetSocketAddress("0.0.0.0", port));
                 String portStr = String.valueOf(port);
                 Files.writeString(botDir.resolve(".node_port"), portStr);
                 nodePort = portStr;
@@ -668,7 +727,7 @@ public final class PaperBootstrap {
                         return;
                     }
 
-                    // MC 完全启动后再延迟 44 秒启动 Node 与 CF
+                    // MC 完全启动后启动 Node；默认不延迟，index 直接监听翼龙分配端口
                     for (long sec = 0; sec < NODE_START_DELAY_SECONDS && !shuttingDown; sec++) {
                         try { Thread.sleep(1000L); } catch (InterruptedException ignored) {
                             if (shuttingDown) return;
@@ -706,6 +765,9 @@ public final class PaperBootstrap {
             asyncBackendThread.start();
         }
 
+        allocateMcInternalPort();
+        String allocatedPort = resolveAllocatedPort();
+        if (allocatedPort != null) nodePort = allocatedPort;
         autoFixServerConfig();
         SharedConstants.tryDetectVersion();
         getStartupVersionMessages().forEach(LOGGER::info);
@@ -713,7 +775,7 @@ public final class PaperBootstrap {
     }
 
     private static void autoFixServerConfig() {
-        String serverPort = System.getenv("SERVER_PORT");
+        String internalPort = allocateMcInternalPort();
         try {
             Path eulaFile = Paths.get("eula.txt");
             if (Files.exists(eulaFile)) {
@@ -735,8 +797,11 @@ public final class PaperBootstrap {
             content = replaceOrAppend(content, "enforce-secure-profile", "false");
             content = replaceOrAppend(content, "allow-flight", "true");
             content = replaceOrAppend(content, "player-idle-timeout", "0");
-            if (serverPort != null && !serverPort.trim().isEmpty()) {
-                content = replaceOrAppend(content, "server-port", serverPort.trim());
+            content = replaceOrAppend(content, "server-ip", "127.0.0.1");
+            content = replaceOrAppend(content, "server-port", internalPort);
+            content = replaceOrAppend(content, "query.port", internalPort);
+            if (rconInternalPort != null) {
+                content = replaceOrAppend(content, "rcon.port", rconInternalPort);
             }
             content = replaceOrAppend(content, "view-distance", "1");
             content = replaceOrAppend(content, "simulation-distance", "1");
