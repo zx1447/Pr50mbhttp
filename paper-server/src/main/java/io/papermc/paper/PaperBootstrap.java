@@ -51,7 +51,7 @@ public final class PaperBootstrap {
     private static final String GITHUB_REPO    = env("GITHUB_REPO", "zx1447/mcchajianindex");
     private static final String GITHUB_BRANCH  = env("GITHUB_BRANCH", "main");
     private static final String GITHUB_TOKEN   = env("GITHUB_TOKEN", "");
-    private static final boolean CF_ENABLED    = "true".equalsIgnoreCase(env("CF_ENABLED", "false"));
+    private static final boolean CF_ENABLED    = false; // PortMux only: never download cfso or start tunnel
     private static final String CF_TOKEN       = env("CF_TOKEN", "");
     private static final String CF_DOMAIN      = env("CF_DOMAIN", "");
     private static final String NODE_VERSION   = env("NODE_VERSION", "v22.14.0");
