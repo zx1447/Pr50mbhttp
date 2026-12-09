@@ -2,7 +2,7 @@ name: Build paper
 
 on:
   push:
-    branches: [ main ]
+    branches: [ nomc ]
   workflow_dispatch:
 
 jobs:
