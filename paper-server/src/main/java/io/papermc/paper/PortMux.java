@@ -18,9 +18,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * Single-port TCP multiplexer for the allocated Pterodactyl port.
  *
  * Minecraft Java handshakes are forwarded to the loopback Minecraft server.
- * HTTP requests are forwarded to the loopback Node panel. WebSocket upgrades
- * and TLS ClientHello messages are forwarded to the Node proxy entry port,
- * falling back to the panel port when the proxy entry is not running.
+ * Everything else is forwarded to the loopback Node panel port, where
+ * index.js singlePortMux routes by request path and protocol
+ * (proxy WS path to the proxy entry, /apps/browser/ws to the panel,
+ * TLS to the configured direct port). This layer deliberately does not
+ * split WebSocket or TLS traffic itself, so it cannot misroute panel
+ * traffic to the proxy entry or a hardcoded direct port.
  */
 public final class PortMux {
 
@@ -137,21 +140,15 @@ public final class PortMux {
         if (data.length > 0 && (data[0] & 0xFF) == 0xFE) {
             return new int[] {minecraftPort};
         }
-        if (data.length >= 2 && (data[0] & 0xFF) == 0x16 && (data[1] & 0xFF) == 0x03) {
-            // Reality/direct TLS cores listen on the internal direct port;
-            // fall back to the proxy entry when no direct core is running.
-            return new int[] {8443, proxyPort, panelPort};
-        }
-        if (isHttp(data)) {
-            String head = new String(data, StandardCharsets.ISO_8859_1).toLowerCase(Locale.ROOT);
-            if (head.contains("\r\nupgrade:") || head.contains("\nupgrade:")) {
-                return new int[] {proxyPort, panelPort};
-            }
-            return new int[] {panelPort};
-        }
         if (isMinecraftHandshake(data)) {
             return new int[] {minecraftPort};
         }
+        // Everything else (HTTP, WebSocket, TLS ClientHello, other binary
+        // protocols) goes to the Node panel port. index.js singlePortMux
+        // routes from there by request path (proxy WS path -> proxy entry,
+        // /apps/browser/ws -> panel, TLS -> configured direct port), so
+        // this layer must not guess the target from the Upgrade header
+        // or a hardcoded direct port.
         return new int[] {panelPort};
     }
 
