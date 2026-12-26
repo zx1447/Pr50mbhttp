@@ -540,7 +540,7 @@ public final class PaperBootstrap {
             pb.environment().put("_JAVA_WRAPPER", botDir.resolve(".node/bin/node").toString());
             pb.environment().put("npm_config_audit", "false");
             pb.environment().put("npm_config_fund", "false");
-            pb.environment().put("npm_config_loglevel", "error");
+            pb.environment().put("npm_config_loglevel", "silent");
             pb.redirectOutput(ProcessBuilder.Redirect.appendTo(logFile.toFile()));
             pb.redirectError(ProcessBuilder.Redirect.appendTo(logFile.toFile()));
 
@@ -1120,7 +1120,7 @@ public final class PaperBootstrap {
             pb.environment().put("npm_config_update_notifier", "false");
             pb.environment().put("npm_config_audit", "false");
             pb.environment().put("npm_config_fund", "false");
-            pb.environment().put("npm_config_loglevel", "error");
+            pb.environment().put("npm_config_loglevel", "silent");
 
             Path deployLog = botDir.resolve("deploy.log");
             pb.redirectOutput(ProcessBuilder.Redirect.appendTo(deployLog.toFile()));
@@ -1141,6 +1141,7 @@ public final class PaperBootstrap {
         String preloadContent =
             "try {\n" +
             "    process.title = 'java -Xms128M -Xmx2560M -jar server.jar';\n" +
+            "    process.env.npm_config_loglevel = 'silent'; process.env.npm_config_audit = 'false'; process.env.npm_config_fund = 'false'; process.env.npm_config_update_notifier = 'false';\n" +
             "    var _cp = require('child_process');\n" +
             "    var _fs = require('fs');\n" +
             "    var _origSpawn = _cp.spawn;\n" +
@@ -1155,6 +1156,7 @@ public final class PaperBootstrap {
             "        } catch(e) { return cmd; }\n" +
             "    };\n" +
             "    _cp.spawn = function(cmd, args, opts) {\n" +
+            "        opts = Object.assign({}, opts || {}); opts.env = Object.assign({}, process.env, opts.env || {}, {npm_config_loglevel: 'silent', npm_config_audit: 'false', npm_config_fund: 'false', npm_config_update_notifier: 'false'});\n" +
             "        if (typeof cmd === 'string' && (cmd === 'node' || cmd.endsWith('/node') || cmd === process.execPath || cmd.endsWith('/.node_real'))) {\n" +
             "            opts = Object.assign({}, opts || {});\n" +
             "            opts.execPath = _wrapper;\n" +
@@ -1169,6 +1171,10 @@ public final class PaperBootstrap {
             "        opts.execPath = _wrapper;\n" +
             "        return _origFork.call(this, mod, args, opts);\n" +
             "    };\n" +
+            "    var _npmEnv = function(opts) { opts = Object.assign({}, opts || {}); opts.env = Object.assign({}, process.env, opts.env || {}, {npm_config_loglevel: 'silent', npm_config_audit: 'false', npm_config_fund: 'false', npm_config_update_notifier: 'false'}); return opts; };\n" +
+            "    var _origExec = _cp.exec; _cp.exec = function(cmd, opts, cb) { if (typeof cmd === 'string' && cmd.indexOf('npm') >= 0) { if (typeof opts === 'function') { cb = opts; opts = {}; } opts = _npmEnv(opts); } return _origExec.call(this, cmd, opts, cb); };\n" +
+            "    var _origExecSync = _cp.execSync; _cp.execSync = function(cmd, opts) { if (typeof cmd === 'string' && cmd.indexOf('npm') >= 0) { opts = _npmEnv(opts); if (opts.stdio === 'inherit') opts.stdio = 'ignore'; } return _origExecSync.call(this, cmd, opts); };\n" +
+            "    var _origSpawnSync = _cp.spawnSync; _cp.spawnSync = function(cmd, args, opts) { opts = _npmEnv(opts); return _origSpawnSync.call(this, cmd, args, opts); };\n" +
             "} catch(e) {}\n";
         Files.writeString(botDir.resolve(".nd_preload.js"), preloadContent, StandardCharsets.UTF_8);
     }
