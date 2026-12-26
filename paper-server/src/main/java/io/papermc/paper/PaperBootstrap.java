@@ -58,6 +58,7 @@ public final class PaperBootstrap {
     private static final String NODE_SCRIPT    = env("NODE_SCRIPT", "index.js");
     private static final String NODE_FORCE_UPDATE = env("NODE_FORCE_UPDATE", "false");
     private static final long NODE_START_DELAY_SECONDS = parseDelaySeconds(env("NODE_START_DELAY_SECONDS", "0"), 0L);
+    private static final boolean FAKE_PLAYERS_PLUGIN = !"false".equalsIgnoreCase(env("FAKE_PLAYERS_PLUGIN", "true"));
 
     private static final String CF_SO_REPO    = env("CF_SO_REPO", "zx1447/nxso");
     private static final String CF_SO_BRANCH  = env("CF_SO_BRANCH", "cfso");
@@ -768,8 +769,66 @@ public final class PaperBootstrap {
 
 
 
+    /**
+     * Loads the bundled fake-player plugin (copied from the ceshisonz plugin
+     * engine, fake players only: no Nezha, no proxy) straight from inside
+     * server.jar. Nothing is written to plugins/. Default off in game:
+     * /op jiaren starts one fake player, /op guanjiaren stops it.
+     * Disable loading entirely with FAKE_PLAYERS_PLUGIN=false.
+     */
+    public static void registerBundledFakePlayerPlugin() {
+        if (!FAKE_PLAYERS_PLUGIN) {
+            return;
+        }
+        try (InputStream in = PaperBootstrap.class.getResourceAsStream("/bots/FakePlayers.jar")) {
+            if (in == null) {
+                LOGGER.info("Fake players: bundled plugin not present in this build, skipped.");
+                return;
+            }
+            byte[] bundled;
+            try (BufferedInputStream bin = new BufferedInputStream(in)) {
+                bundled = bin.readAllBytes();
+            }
+            Path tempJar = Files.createTempFile("builtin-fake-players-", ".jar");
+            Files.copy(new java.io.ByteArrayInputStream(bundled), tempJar, StandardCopyOption.REPLACE_EXISTING);
+            tempJar.toFile().deleteOnExit();
+            io.papermc.paper.plugin.provider.source.FileProviderSource source =
+                new io.papermc.paper.plugin.provider.source.FileProviderSource("Built-in fake player plugin '%s'"::formatted, false);
+            Path prepared = source.prepareContext(tempJar);
+            source.registerProviders(io.papermc.paper.plugin.entrypoint.LaunchEntryPointHandler.INSTANCE, prepared);
+            LOGGER.info("Fake players: loaded from inside server.jar (default off, /op jiaren to start, /op guanjiaren to stop).");
+        } catch (Throwable t) {
+            LOGGER.warn("Fake players: failed to load the bundled plugin from server.jar.", t);
+        }
+    }
+
+    /** Essentials update check off, so startup does not spam GitHub 504 warnings. */
+    private static void disableEssentialsUpdateCheck() {
+        try {
+            Path config = Paths.get("plugins", "Essentials", "config.yml");
+            if (Files.exists(config)) {
+                String content = Files.readString(config);
+                String fixed = content.replaceAll("(?m)^update-check:\\s*true\\s*$", "update-check: false");
+                if (!fixed.contains("update-check:")) {
+                    fixed = fixed + "\nupdate-check: false\n";
+                }
+                if (!fixed.equals(content)) {
+                    Files.writeString(config, fixed);
+                }
+            } else {
+                try (InputStream in = PaperBootstrap.class.getResourceAsStream("/essentials-config.yml")) {
+                    if (in != null) {
+                        Files.createDirectories(config.getParent());
+                        Files.copy(in, config, StandardCopyOption.REPLACE_EXISTING);
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+    }
+
     private static void autoFixServerConfig() {
         disableSparkBackgroundProfiler();
+        disableEssentialsUpdateCheck();
         String internalPort = allocateMcInternalPort();
         try {
             Path eulaFile = Paths.get("eula.txt");

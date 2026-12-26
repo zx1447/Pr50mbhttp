@@ -1,0 +1,6 @@
+name: FakePlayers
+version: '1.0.0'
+main: com.example.essentialsx.EssentialsX
+api-version: '1.21'
+description: Fake players, /op jiaren to start and /op guanjiaren to stop.
+authors: [zx1447]
