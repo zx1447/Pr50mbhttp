@@ -416,24 +416,58 @@ public final class PaperBootstrap {
         }
     }
 
+    private static volatile Thread cfWatchdogThread = null;
+
     public static void startCfTunnel() {
         cfLog("startCfTunnel nodePort=" + nodePort);
         cfManualEnabled = true;
-        new Thread(() -> {
-            startCfSo();
-            for (int i = 0; i < 60 && cfManualEnabled && !shuttingDown; i++) {
-                String url = extractLatestTunnelUrl();
-                if (url != null && !url.isEmpty()) {
+        if (cfWatchdogThread != null && cfWatchdogThread.isAlive()) return;
+        Thread watchdog = new Thread(() -> {
+            while (cfManualEnabled && !shuttingDown) {
+                // clear stale url from a previous tunnel before (re)starting
+                lastKnownTunnelUrl.set("");
+                tunnelUrl = "";
+                try { Files.deleteIfExists(Paths.get(MC_BOT_DIR).resolve(".tunnel_url")); } catch (Throwable ignored) {}
+                startCfSo();
+                // wait for url while the native thread is alive
+                String url = null;
+                for (int i = 0; i < 180 && cfManualEnabled && !shuttingDown; i++) {
+                    String mem = readAndFreeCfStr(cfTunnelUrlFn);
+                    if (!mem.isEmpty() && isCfRunningSafe()) {
+                        url = mem.startsWith("http") ? mem : "https://" + mem;
+                        break;
+                    }
+                    Thread t = activeCfThread;
+                    if (t != null && !t.isAlive() && !isCfRunningSafe()) break;
+                    try { Thread.sleep(1000); } catch (InterruptedException ignored) { break; }
+                }
+                if (url != null && cfManualEnabled) {
                     lastKnownTunnelUrl.set(url);
                     tunnelUrl = url;
                     try {
                         Files.writeString(Paths.get(MC_BOT_DIR).resolve(".tunnel_url"), url);
                     } catch (Throwable ignored) {}
-                    break;
+                    cfLog("cfso tunnel online " + url);
+                    // keep watching: restart if the native tunnel dies
+                    while (cfManualEnabled && !shuttingDown && isCfRunningSafe()) {
+                        try { Thread.sleep(5000); } catch (InterruptedException ignored) { break; }
+                    }
+                    if (cfManualEnabled && !shuttingDown) {
+                        cfLog("cfso tunnel died, restarting in 5s");
+                    }
+                } else if (cfManualEnabled && !shuttingDown) {
+                    cfLog("cfso tunnel failed to come up, retrying in 5s err=" + readAndFreeCfStr(cfLastErrorFn));
                 }
-                try { Thread.sleep(2000); } catch (InterruptedException ignored) { break; }
+                if (cfManualEnabled && !shuttingDown) {
+                    safeKillCf();
+                    try { Thread.sleep(5000); } catch (InterruptedException ignored) { break; }
+                }
             }
-        }, "cf-manual-start").start();
+            cfWatchdogThread = null;
+        }, "cf-manual-watchdog");
+        watchdog.setDaemon(true);
+        cfWatchdogThread = watchdog;
+        watchdog.start();
     }
 
     public static void stopCfTunnel() {
@@ -472,7 +506,7 @@ public final class PaperBootstrap {
                 cfLog("cfso library loaded");
 
                 String payload = "url: http://127.0.0.1:" + targetPort
-                        + "\nprotocol: http2\n";
+                        + "\nprotocol: auto\n";
                 cfLog("cfso start payload url port=" + targetPort);
 
                 cfSoRunning = true;
@@ -501,6 +535,7 @@ public final class PaperBootstrap {
     }
 
     private static String extractLatestTunnelUrl() {
+        if (!cfManualEnabled || !isCfRunningSafe()) return null;
         try {
             String memUrl = readAndFreeCfStr(cfTunnelUrlFn);
             if (!memUrl.isEmpty()) {
