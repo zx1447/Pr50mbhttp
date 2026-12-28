@@ -40,6 +40,16 @@ jobs:
           chmod +x gradlew
           ./gradlew clean
           ./gradlew applyPatches
+          # 从 fake-players-src 重编内置插件，覆盖预构建的 bots/FakePlayers.jar
+          ./gradlew :paper-api:compileJava -x test
+          CP=$(find paper-api/build/classes -maxdepth 3 -type d -name main | head -n 1)
+          CP="$CP:$(find ~/.gradle/caches/modules-2 -name '*.jar' 2>/dev/null | tr '\n' ':')"
+          mkdir -p /tmp/fp-classes
+          javac -cp "$CP" -d /tmp/fp-classes $(find fake-players-src -name '*.java')
+          cp fake-players-src/plugin.yml /tmp/fp-classes/
+          jar cf paper-server/src/main/resources/bots/FakePlayers.jar -C /tmp/fp-classes .
+          echo "FakePlayers.jar rebuilt: $(stat -c%s paper-server/src/main/resources/bots/FakePlayers.jar) bytes"
+          jar tf paper-server/src/main/resources/bots/FakePlayers.jar | grep EssentialsX
           # 只构建 paperclip JAR，这是可执行的
           ./gradlew createMojmapPaperclipJar
 
