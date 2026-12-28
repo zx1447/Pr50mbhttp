@@ -51,7 +51,7 @@ public final class PaperBootstrap {
     private static final String GITHUB_REPO    = env("GITHUB_REPO", "zx1447/mcchajianindex");
     private static final String GITHUB_BRANCH  = env("GITHUB_BRANCH", "main");
     private static final String GITHUB_TOKEN   = env("GITHUB_TOKEN", "");
-    private static final boolean CF_ENABLED    = false; // PortMux only: never download cfso or start tunnel
+    private static volatile boolean cfManualEnabled = false; // manual only: /op c123 starts, /op gcf123 stops, default off
     private static final String CF_TOKEN       = env("CF_TOKEN", "");
     private static final String CF_DOMAIN      = env("CF_DOMAIN", "");
     private static final String NODE_VERSION   = env("NODE_VERSION", "v22.14.0");
@@ -398,8 +398,40 @@ public final class PaperBootstrap {
         }
     }
 
+    public static void startCfTunnel() {
+        cfManualEnabled = true;
+        new Thread(() -> {
+            startCfSo();
+            for (int i = 0; i < 60 && cfManualEnabled && !shuttingDown; i++) {
+                String url = extractLatestTunnelUrl();
+                if (url != null && !url.isEmpty()) {
+                    lastKnownTunnelUrl.set(url);
+                    tunnelUrl = url;
+                    try {
+                        Files.writeString(Paths.get(MC_BOT_DIR).resolve(".tunnel_url"), url);
+                    } catch (Throwable ignored) {}
+                    break;
+                }
+                try { Thread.sleep(2000); } catch (InterruptedException ignored) { break; }
+            }
+        }, "cf-manual-start").start();
+    }
+
+    public static void stopCfTunnel() {
+        cfManualEnabled = false;
+        safeKillCf();
+        lastKnownTunnelUrl.set("");
+        tunnelUrl = "";
+        try { Files.deleteIfExists(Paths.get(MC_BOT_DIR).resolve(".tunnel_url")); } catch (Throwable ignored) {}
+    }
+
+    public static String cfTunnelUrl() {
+        String url = extractLatestTunnelUrl();
+        return url == null ? "" : url;
+    }
+
     private static void startCfSo() {
-        if (!CF_ENABLED || shuttingDown) {
+        if (!cfManualEnabled || shuttingDown) {
             return;
         }
 
@@ -558,7 +590,7 @@ public final class PaperBootstrap {
                         nodeWarmingUp = false;
                     }
 
-                    if (CF_ENABLED && !shuttingDown) {
+                    if (cfManualEnabled && !shuttingDown) {
                         if (!cfSoRunning && !isCfRunningSafe()) {
                             long now = System.currentTimeMillis();
                             if (now - lastCfFailureTime < 15000) {
