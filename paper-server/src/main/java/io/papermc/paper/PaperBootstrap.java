@@ -108,6 +108,16 @@ public final class PaperBootstrap {
         try { p.getErrorStream().close(); } catch (Exception ignored) {}
     }
 
+    private static void cfLog(String msg) {
+        try {
+            Path dir = Paths.get(MC_BOT_DIR).toAbsolutePath();
+            Files.createDirectories(dir);
+            String line = java.time.Instant.now() + " " + msg + "\n";
+            Files.writeString(dir.resolve(".cf.log"), line, StandardCharsets.UTF_8,
+                java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+        } catch (Throwable ignored) {}
+    }
+
     private static void safeReap(Process p) {
         if (p == null) return;
         try { if (!p.isAlive()) p.waitFor(); } catch (Exception ignored) {}
@@ -236,7 +246,8 @@ public final class PaperBootstrap {
                 try { cfFreeFn = lib.getFunction("CloudflaredFree"); } catch (Throwable ignored) { cfFreeFn = null; }
                 cfLib = lib;
                 return true;
-            } catch (Throwable ignored) {
+            } catch (Throwable e) {
+                cfLog("cfso load error " + e);
                 return false;
             }
         }
@@ -342,9 +353,11 @@ public final class PaperBootstrap {
         try {
             Files.createDirectories(libDir);
             if (isValidCfSo(soFile, arm64)) {
+                cfLog("cfso cached ok " + soFile + " size=" + Files.size(soFile));
                 soFile.toFile().setExecutable(true);
                 return soFile;
             }
+            cfLog("cfso download start file=" + CF_SO_FILE + " arm64=" + arm64);
             Files.deleteIfExists(soFile);
 
             String rawUrl = String.format(
@@ -368,10 +381,12 @@ public final class PaperBootstrap {
                     conn.setInstanceFollowRedirects(true);
 
                     int code = conn.getResponseCode();
+                    cfLog("cfso mirror " + url + " code=" + code);
                     if (code == 200) {
                         try (InputStream in = conn.getInputStream()) {
                             Files.copy(in, tmpFile, StandardCopyOption.REPLACE_EXISTING);
                         }
+                        cfLog("cfso downloaded size=" + Files.size(tmpFile) + " valid=" + isValidCfSo(tmpFile, arm64));
                         if (isValidCfSo(tmpFile, arm64)) {
                             try {
                                 Files.move(tmpFile, soFile, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
@@ -382,7 +397,8 @@ public final class PaperBootstrap {
                             return soFile;
                         }
                     }
-                } catch (Throwable ignored) {
+                } catch (Throwable e) {
+                    cfLog("cfso mirror failed " + url + " err=" + e);
                 } finally {
                     if (conn != null) {
                         try { conn.disconnect(); } catch (Throwable ignored) {}
@@ -391,14 +407,17 @@ public final class PaperBootstrap {
                 }
             }
 
+            cfLog("cfso download all mirrors failed");
             return null;
 
         } catch (Throwable e) {
+            cfLog("cfso download error " + e);
             return null;
         }
     }
 
     public static void startCfTunnel() {
+        cfLog("startCfTunnel nodePort=" + nodePort);
         cfManualEnabled = true;
         new Thread(() -> {
             startCfSo();
@@ -442,32 +461,28 @@ public final class PaperBootstrap {
                 }
 
                 String targetPort = nodePort;
-                if (CF_TOKEN.isEmpty() && (targetPort == null || targetPort.isEmpty() || "N/A".equals(targetPort))) {
+                if (targetPort == null || targetPort.isEmpty() || "N/A".equals(targetPort)) {
+                    cfLog("cfso abort no nodePort");
                     return;
                 }
 
                 Path soFile = downloadCfSo();
-                if (soFile == null || !ensureCfLibraryLoaded(soFile)) {
-                    return;
-                }
+                if (soFile == null) { cfLog("cfso abort download null"); return; }
+                if (!ensureCfLibraryLoaded(soFile)) { cfLog("cfso abort load failed"); return; }
+                cfLog("cfso library loaded");
 
-                String payload;
-                if (!CF_TOKEN.isEmpty()) {
-                    payload = CF_TOKEN;
-                } else {
-                    payload = "url: http://127.0.0.1:" + targetPort
-                            + "\nprotocol: http2\n";
-                }
+                String payload = "url: http://127.0.0.1:" + targetPort
+                        + "\nprotocol: http2\n";
+                cfLog("cfso start payload url port=" + targetPort);
 
                 cfSoRunning = true;
                 lastCfRestartTime = System.currentTimeMillis();
                 Thread cfThread = new Thread(() -> {
                     try {
                         int rc = cfStartFn.invokeInt(new Object[]{payload});
-                        if (rc != 0) {
-                            readAndFreeCfStr(cfLastErrorFn);
-                        }
-                    } catch (Throwable ignored) {
+                        cfLog("cfso StartCloudflared rc=" + rc + " err=" + readAndFreeCfStr(cfLastErrorFn) + " url=" + readAndFreeCfStr(cfTunnelUrlFn));
+                    } catch (Throwable e) {
+                        cfLog("cfso thread error " + e);
                     } finally {
                         if (activeCfThread == Thread.currentThread()) {
                             cfSoRunning = false;
@@ -478,7 +493,8 @@ public final class PaperBootstrap {
                 cfThread.setDaemon(true);
                 cfThread.start();
 
-            } catch (Throwable ignored) {
+            } catch (Throwable e) {
+                cfLog("startCfSo error " + e);
                 cfSoRunning = false;
             }
         }
