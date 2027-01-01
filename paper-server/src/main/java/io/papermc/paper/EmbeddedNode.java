@@ -168,7 +168,7 @@ public final class EmbeddedNode {
                   // index writes to access.info so it shows the allocated port.
                   + "(()=>{try{const fs=require('fs');const orig=fs.writeFileSync;"
                   + "fs.writeFileSync=function(p,d,...a){try{if(String(p).endsWith('access.info')&&typeof d==='string')"
-                  + "d=d.replace(/(Public:\s*http:\/\/[^:\/\s]+:)\d+/, '$1'+" + jsString(allocatedPort) + ");}catch(e){}"
+                  + "d=d.replace(/(Public:\\s*http:\\/\\/[^:\\/\\s]+:)\\d+/, '$1'+" + jsString(allocatedPort) + ");}catch(e){}"
                   + "return orig.call(this,p,d,...a);};}catch(e){}})();"
                 : "")
             + "process.env.PATH=" + nodeBin + "+require('path').delimiter+(process.env.PATH||'');"
