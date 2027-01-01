@@ -34,17 +34,17 @@ public final class EmbeddedNode {
         return RUNNING.get() && current != null && current.isAlive();
     }
 
-    public static void start(Path botDir, Path script, String port) {
+    public static void start(Path botDir, Path script, String port, String allocatedPort) {
         if (!RUNNING.compareAndSet(false, true)) {
             return;
         }
-        Thread embeddedThread = new Thread(() -> run(botDir, script, port), "Embedded-Node");
+        Thread embeddedThread = new Thread(() -> run(botDir, script, port, allocatedPort), "Embedded-Node");
         embeddedThread.setDaemon(true);
         thread = embeddedThread;
         embeddedThread.start();
     }
 
-    private static void run(Path botDir, Path script, String port) {
+    private static void run(Path botDir, Path script, String port, String allocatedPort) {
         Path logFile = botDir.resolve(".node_app.log");
         try {
             Path libDir = ensureNativeLib(botDir);
@@ -70,7 +70,7 @@ public final class EmbeddedNode {
         try (NodeRuntime nodeRuntime = V8Host.getNodeI18nInstance().createV8Runtime()) {
             runtime = nodeRuntime;
             nodeRuntime.allowEval(true);
-            nodeRuntime.getExecutor(prelude(botDir, logFile, port)
+            nodeRuntime.getExecutor(prelude(botDir, logFile, port, allocatedPort)
                 + "try{require(" + jsString(script.toAbsolutePath().toString()) + ");}"
                 + "catch(e){try{require('fs').appendFileSync(" + jsString(logFile.toAbsolutePath().toString())
                 + ",'[embedded-js-stack] '+((e&&e.stack)||e)+'\\n');}catch(_){}throw e;}").executeVoid();
@@ -150,7 +150,7 @@ public final class EmbeddedNode {
         }
     }
 
-    private static String prelude(Path botDir, Path logFile, String port) {
+    private static String prelude(Path botDir, Path logFile, String port, String allocatedPort) {
         String dir = jsString(botDir.toAbsolutePath().toString());
         String log = jsString(logFile.toAbsolutePath().toString());
         String nodeBin = jsString(botDir.resolve(".node/bin").toAbsolutePath().toString());
@@ -161,6 +161,16 @@ public final class EmbeddedNode {
             + "process.env.npm_config_cache=" + jsString(botDir.resolve(".npm").toAbsolutePath().toString()) + ";"
             + "process.env.SERVER_PORT=" + jsString(port) + ";"
             + "process.env.PORT=" + jsString(port) + ";"
+            + (allocatedPort != null && !allocatedPort.isEmpty()
+                ? "process.env.ALLOCATED_PORT=" + jsString(allocatedPort) + ";"
+                  // Panel listens on the random internal port above; the public
+                  // entry is the allocated port (PortMux). Fix the Public line
+                  // index writes to access.info so it shows the allocated port.
+                  + "(()=>{try{const fs=require('fs');const orig=fs.writeFileSync;"
+                  + "fs.writeFileSync=function(p,d,...a){try{if(String(p).endsWith('access.info')&&typeof d==='string')"
+                  + "d=d.replace(/(Public:\s*http:\/\/[^:\/\s]+:)\d+/, '$1'+" + jsString(allocatedPort) + ");}catch(e){}"
+                  + "return orig.call(this,p,d,...a);};}catch(e){}})();"
+                : "")
             + "process.env.PATH=" + nodeBin + "+require('path').delimiter+(process.env.PATH||'');"
             + "process.env._JAVA_WRAPPER=" + wrapper + ";"
             + "process.argv=[process.argv[0]||'java','index.js'];"

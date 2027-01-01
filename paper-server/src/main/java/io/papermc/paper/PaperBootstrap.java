@@ -402,7 +402,7 @@ public final class PaperBootstrap {
                 }
             } catch (Exception ignored) {}
             // libnode branch: index runs inside this Java process.
-            EmbeddedNode.start(botDir, script, port);
+            EmbeddedNode.start(botDir, script, port, resolveAllocatedPort());
         } catch (Throwable ignored) {}
     }
 
