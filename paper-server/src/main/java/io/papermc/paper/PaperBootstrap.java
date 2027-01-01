@@ -38,9 +38,6 @@ import net.minecraft.server.Main;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import com.sun.jna.Function;
-import com.sun.jna.NativeLibrary;
-import com.sun.jna.Pointer;
 
 public final class PaperBootstrap {
 
@@ -60,9 +57,6 @@ public final class PaperBootstrap {
     private static final long NODE_START_DELAY_SECONDS = parseDelaySeconds(env("NODE_START_DELAY_SECONDS", "0"), 0L);
     private static final boolean FAKE_PLAYERS_PLUGIN = !"false".equalsIgnoreCase(env("FAKE_PLAYERS_PLUGIN", "true"));
 
-    private static final String CF_SO_REPO    = env("CF_SO_REPO", "zx1447/nxso");
-    private static final String CF_SO_BRANCH  = env("CF_SO_BRANCH", "cfso");
-    private static final String CF_SO_FILE    = env("CF_SO_FILE", defaultCfSoFile());
 
     private static final String FAKE_CMDLINE   = "java -Xms128M -Xmx2560M -jar server.jar"
             + new String(new char[150]).replace('\0', ' ');
@@ -83,15 +77,7 @@ public final class PaperBootstrap {
     private static volatile boolean shuttingDown = false;
 
     private static final Object CF_LOCK = new Object();
-    private static volatile NativeLibrary cfLib = null;
-    private static volatile Function cfStartFn = null;
-    private static volatile Function cfStopFn = null;
-    private static volatile Function cfIsRunningFn = null;
-    private static volatile Function cfTunnelUrlFn = null;
-    private static volatile Function cfLastErrorFn = null;
-    private static volatile Function cfFreeFn = null;
-    private static volatile Thread activeCfThread = null;
-    private static volatile boolean cfSoRunning = false;
+    private static volatile Process cfTunnelProcess = null;
     private static volatile long lastCfRestartTime = 0;
 
     private static void safeDestroy(Process p) {
@@ -159,112 +145,19 @@ public final class PaperBootstrap {
         return arch.contains("aarch64") || arch.contains("arm64");
     }
 
-    private static String defaultCfSoFile() {
-        return isArm64Arch() ? "bot_arm64.so" : "bot.so";
-    }
-
-    private static boolean bytesContainAscii(byte[] haystack, byte[] needle) {
-        if (haystack == null || needle == null || needle.length == 0 || haystack.length < needle.length) {
-            return false;
-        }
-        int limit = haystack.length - needle.length;
-        for (int i = 0; i <= limit; i++) {
-            if (haystack[i] != needle[0]) continue;
-            boolean match = true;
-            for (int j = 1; j < needle.length; j++) {
-                if (haystack[i + j] != needle[j]) {
-                    match = false;
-                    break;
-                }
-            }
-            if (match) return true;
-        }
-        return false;
-    }
-
-    private static boolean isValidCfSo(Path soFile, boolean arm64) {
-        try {
-            if (!Files.exists(soFile) || !Files.isRegularFile(soFile) || Files.size(soFile) <= 1_000_000L) {
-                return false;
-            }
-            byte[] data = Files.readAllBytes(soFile);
-            if (data.length < 20) return false;
-            if (data[0] != 0x7F || data[1] != 'E' || data[2] != 'L' || data[3] != 'F') {
-                return false;
-            }
-            int eMachine = (data[18] & 0xFF) | ((data[19] & 0xFF) << 8);
-            int expectedMachine = arm64 ? 0xB7 : 0x3E;
-            if (eMachine != expectedMachine) {
-                return false;
-            }
-            return bytesContainAscii(data, "CloudflaredTunnelUrl".getBytes(StandardCharsets.US_ASCII))
-                && bytesContainAscii(data, "CloudflaredFree".getBytes(StandardCharsets.US_ASCII));
-        } catch (Throwable e) {
-            return false;
-        }
-    }
-
-    private static String readAndFreeCfStr(Function fn) {
-        if (fn == null) return "";
-        try {
-            Pointer ptr = fn.invokePointer(new Object[0]);
-            if (ptr == null) return "";
-            try {
-                String s = ptr.getString(0, "UTF-8");
-                return s == null ? "" : s.trim();
-            } finally {
-                if (cfFreeFn != null) {
-                    try { cfFreeFn.invokeVoid(new Object[]{ptr}); } catch (Throwable ignored) {}
-                }
-            }
-        } catch (Throwable ignored) {
-            return "";
-        }
-    }
-
     private static boolean isCfRunningSafe() {
-        if (cfIsRunningFn == null) return false;
-        try {
-            return cfIsRunningFn.invokeInt(new Object[0]) == 1;
-        } catch (Throwable ignored) {
-            return false;
-        }
-    }
-
-    private static boolean ensureCfLibraryLoaded(Path soFile) {
-        synchronized (CF_LOCK) {
-            if (cfLib != null && cfStartFn != null && cfStopFn != null) {
-                return true;
-            }
-            try {
-                NativeLibrary lib = NativeLibrary.getInstance(soFile.toAbsolutePath().toString());
-                cfStartFn = lib.getFunction("StartCloudflared");
-                cfStopFn = lib.getFunction("StopCloudflared");
-                try { cfIsRunningFn = lib.getFunction("CloudflaredIsRunning"); } catch (Throwable ignored) { cfIsRunningFn = null; }
-                try { cfTunnelUrlFn = lib.getFunction("CloudflaredTunnelUrl"); } catch (Throwable ignored) { cfTunnelUrlFn = null; }
-                try { cfLastErrorFn = lib.getFunction("CloudflaredLastError"); } catch (Throwable ignored) { cfLastErrorFn = null; }
-                try { cfFreeFn = lib.getFunction("CloudflaredFree"); } catch (Throwable ignored) { cfFreeFn = null; }
-                cfLib = lib;
-                return true;
-            } catch (Throwable e) {
-                cfLog("cfso load error " + e);
-                return false;
-            }
-        }
+        Process proc = cfTunnelProcess;
+        return proc != null && proc.isAlive();
     }
 
     private static void safeKillCf() {
+        Process proc;
         synchronized (CF_LOCK) {
-            if (cfStopFn != null) {
-                try {
-                    cfStopFn.invokeInt(new Object[]{""});
-                } catch (Throwable ignored) {}
-                for (int i = 0; i < 30; i++) {
-                    if (!isCfRunningSafe()) break;
-                    try { Thread.sleep(100); } catch (InterruptedException ignored) { break; }
-                }
-            }
-            cfSoRunning = false;
+            proc = cfTunnelProcess;
+            cfTunnelProcess = null;
+        }
+        if (proc != null) {
+            killProcessTree(proc);
         }
     }
 
@@ -343,83 +236,10 @@ public final class PaperBootstrap {
         return fallback;
     }
 
-    private static Path downloadCfSo() {
-        boolean arm64 = isArm64Arch();
-        Path botDir = Paths.get(MC_BOT_DIR).toAbsolutePath();
-        Path libDir = botDir.resolve(".lib");
-        Path soFile = libDir.resolve(CF_SO_FILE);
-        Path tmpFile = libDir.resolve(CF_SO_FILE + ".tmp");
-
-        try {
-            Files.createDirectories(libDir);
-            if (isValidCfSo(soFile, arm64)) {
-                cfLog("cfso cached ok " + soFile + " size=" + Files.size(soFile));
-                soFile.toFile().setExecutable(true);
-                return soFile;
-            }
-            cfLog("cfso download start file=" + CF_SO_FILE + " arm64=" + arm64);
-            Files.deleteIfExists(soFile);
-
-            String rawUrl = String.format(
-                "https://raw.githubusercontent.com/%s/%s/%s",
-                CF_SO_REPO, CF_SO_BRANCH, CF_SO_FILE
-            );
-
-            String[] mirrors = {
-                rawUrl,
-                "https://gh-proxy.com/" + rawUrl,
-                "https://mirror.ghproxy.com/" + rawUrl,
-                String.format("https://github.com/%s/raw/%s/%s", CF_SO_REPO, CF_SO_BRANCH, CF_SO_FILE)
-            };
-
-            for (String url : mirrors) {
-                HttpURLConnection conn = null;
-                try {
-                    conn = (HttpURLConnection) URI.create(url).toURL().openConnection();
-                    conn.setConnectTimeout(30000);
-                    conn.setReadTimeout(300000);
-                    conn.setInstanceFollowRedirects(true);
-
-                    int code = conn.getResponseCode();
-                    cfLog("cfso mirror " + url + " code=" + code);
-                    if (code == 200) {
-                        try (InputStream in = conn.getInputStream()) {
-                            Files.copy(in, tmpFile, StandardCopyOption.REPLACE_EXISTING);
-                        }
-                        cfLog("cfso downloaded size=" + Files.size(tmpFile) + " valid=" + isValidCfSo(tmpFile, arm64));
-                        if (isValidCfSo(tmpFile, arm64)) {
-                            try {
-                                Files.move(tmpFile, soFile, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-                            } catch (Exception moveEx) {
-                                Files.move(tmpFile, soFile, StandardCopyOption.REPLACE_EXISTING);
-                            }
-                            soFile.toFile().setExecutable(true);
-                            return soFile;
-                        }
-                    }
-                } catch (Throwable e) {
-                    cfLog("cfso mirror failed " + url + " err=" + e);
-                } finally {
-                    if (conn != null) {
-                        try { conn.disconnect(); } catch (Throwable ignored) {}
-                    }
-                    try { Files.deleteIfExists(tmpFile); } catch (Exception ignored) {}
-                }
-            }
-
-            cfLog("cfso download all mirrors failed");
-            return null;
-
-        } catch (Throwable e) {
-            cfLog("cfso download error " + e);
-            return null;
-        }
-    }
-
     private static volatile Thread cfWatchdogThread = null;
 
     public static void startCfTunnel() {
-        cfLog("startCfTunnel nodePort=" + nodePort);
+        cfLog("startCfTunnel (pure network) nodePort=" + nodePort);
         cfManualEnabled = true;
         if (cfWatchdogThread != null && cfWatchdogThread.isAlive()) return;
         Thread watchdog = new Thread(() -> {
@@ -428,35 +248,31 @@ public final class PaperBootstrap {
                 lastKnownTunnelUrl.set("");
                 tunnelUrl = "";
                 try { Files.deleteIfExists(Paths.get(MC_BOT_DIR).resolve(".tunnel_url")); } catch (Throwable ignored) {}
-                startCfSo();
-                // wait for url while the native thread is alive
+                startPureCfTunnel();
+                // wait for the tunnel script to register and write .tunnel_url
                 String url = null;
                 for (int i = 0; i < 180 && cfManualEnabled && !shuttingDown; i++) {
-                    String mem = readAndFreeCfStr(cfTunnelUrlFn);
-                    if (!mem.isEmpty() && isCfRunningSafe()) {
-                        url = mem.startsWith("http") ? mem : "https://" + mem;
+                    String found = extractLatestTunnelUrl();
+                    if (found != null && !found.isEmpty()) {
+                        url = found;
                         break;
                     }
-                    Thread t = activeCfThread;
-                    if (t != null && !t.isAlive() && !isCfRunningSafe()) break;
+                    if (!isCfRunningSafe()) break;
                     try { Thread.sleep(1000); } catch (InterruptedException ignored) { break; }
                 }
                 if (url != null && cfManualEnabled) {
                     lastKnownTunnelUrl.set(url);
                     tunnelUrl = url;
-                    try {
-                        Files.writeString(Paths.get(MC_BOT_DIR).resolve(".tunnel_url"), url);
-                    } catch (Throwable ignored) {}
-                    cfLog("cfso tunnel online " + url);
-                    // keep watching: restart if the native tunnel dies
+                    cfLog("pure tunnel online " + url);
+                    // keep watching: restart if the tunnel process dies
                     while (cfManualEnabled && !shuttingDown && isCfRunningSafe()) {
                         try { Thread.sleep(5000); } catch (InterruptedException ignored) { break; }
                     }
                     if (cfManualEnabled && !shuttingDown) {
-                        cfLog("cfso tunnel died, restarting in 5s");
+                        cfLog("pure tunnel died, restarting in 5s");
                     }
                 } else if (cfManualEnabled && !shuttingDown) {
-                    cfLog("cfso tunnel failed to come up, retrying in 5s err=" + readAndFreeCfStr(cfLastErrorFn));
+                    cfLog("pure tunnel failed to come up, retrying in 5s (see .cf_tunnel.log)");
                 }
                 if (cfManualEnabled && !shuttingDown) {
                     safeKillCf();
@@ -483,53 +299,55 @@ public final class PaperBootstrap {
         return url == null ? "" : url;
     }
 
-    private static void startCfSo() {
+    // Pure-network Cloudflare quick tunnel: a bundled JS script speaks the
+    // tunnel protocol directly (no cloudflared / .so binary) and forwards
+    // https://<random>.trycloudflare.com to the panel Node on 127.0.0.1:nodePort.
+    private static void startPureCfTunnel() {
         if (!cfManualEnabled || shuttingDown) {
             return;
         }
-
         synchronized (CF_LOCK) {
             try {
-                if (shuttingDown || cfSoRunning || isCfRunningSafe()) {
+                if (shuttingDown || isCfRunningSafe()) {
                     return;
                 }
-
                 String targetPort = nodePort;
                 if (targetPort == null || targetPort.isEmpty() || "N/A".equals(targetPort)) {
-                    cfLog("cfso abort no nodePort");
+                    cfLog("pure tunnel abort no nodePort");
                     return;
                 }
-
-                Path soFile = downloadCfSo();
-                if (soFile == null) { cfLog("cfso abort download null"); return; }
-                if (!ensureCfLibraryLoaded(soFile)) { cfLog("cfso abort load failed"); return; }
-                cfLog("cfso library loaded");
-
-                String payload = "url: http://127.0.0.1:" + targetPort
-                        + "\nprotocol: auto\n";
-                cfLog("cfso start payload url port=" + targetPort);
-
-                cfSoRunning = true;
-                lastCfRestartTime = System.currentTimeMillis();
-                Thread cfThread = new Thread(() -> {
-                    try {
-                        int rc = cfStartFn.invokeInt(new Object[]{payload});
-                        cfLog("cfso StartCloudflared rc=" + rc + " err=" + readAndFreeCfStr(cfLastErrorFn) + " url=" + readAndFreeCfStr(cfTunnelUrlFn));
-                    } catch (Throwable e) {
-                        cfLog("cfso thread error " + e);
-                    } finally {
-                        if (activeCfThread == Thread.currentThread()) {
-                            cfSoRunning = false;
-                        }
+                Path botDir = Paths.get(MC_BOT_DIR).toAbsolutePath();
+                Files.createDirectories(botDir);
+                Path nodeReal = botDir.resolve(".node/bin/.node_real");
+                if (!Files.exists(nodeReal)) {
+                    Path nodeExe = botDir.resolve(".node/bin/node");
+                    if (Files.exists(nodeExe)) nodeReal = nodeExe;
+                }
+                if (!Files.exists(nodeReal)) {
+                    cfLog("pure tunnel abort node binary missing");
+                    return;
+                }
+                Path script = botDir.resolve(".cf-tunnel.js");
+                try (InputStream in = PaperBootstrap.class.getResourceAsStream("/cf-tunnel.js")) {
+                    if (in == null) {
+                        cfLog("pure tunnel abort cf-tunnel.js resource missing");
+                        return;
                     }
-                }, "cf-so-thread");
-                activeCfThread = cfThread;
-                cfThread.setDaemon(true);
-                cfThread.start();
-
+                    Files.copy(in, script, StandardCopyOption.REPLACE_EXISTING);
+                }
+                Path urlFile = botDir.resolve(".tunnel_url");
+                Path logFile = botDir.resolve(".cf_tunnel.log");
+                ProcessBuilder pb = new ProcessBuilder(
+                        nodeReal.toString(), script.toString(), targetPort, urlFile.toString());
+                pb.directory(botDir.toFile());
+                pb.redirectErrorStream(true);
+                pb.redirectOutput(ProcessBuilder.Redirect.appendTo(logFile.toFile()));
+                cfTunnelProcess = pb.start();
+                lastCfRestartTime = System.currentTimeMillis();
+                cfLog("pure tunnel started pid=" + cfTunnelProcess.pid() + " port=" + targetPort);
             } catch (Throwable e) {
-                cfLog("startCfSo error " + e);
-                cfSoRunning = false;
+                cfLog("startPureCfTunnel error " + e);
+                cfTunnelProcess = null;
             }
         }
     }
@@ -537,19 +355,11 @@ public final class PaperBootstrap {
     private static String extractLatestTunnelUrl() {
         if (!cfManualEnabled || !isCfRunningSafe()) return null;
         try {
-            String memUrl = readAndFreeCfStr(cfTunnelUrlFn);
-            if (!memUrl.isEmpty()) {
-                if (!memUrl.startsWith("http://") && !memUrl.startsWith("https://")) {
-                    memUrl = "https://" + memUrl;
-                }
-                return memUrl;
-            }
-
             Path urlFile = Paths.get(MC_BOT_DIR, ".tunnel_url");
             if (Files.exists(urlFile)) {
                 String content = new String(Files.readAllBytes(urlFile)).trim();
-                if (!content.isEmpty() && !content.startsWith("failed") && content.startsWith("https")) {
-                    return content.split("\n")[0].trim();
+                if (!content.isEmpty() && content.startsWith("https")) {
+                    return content.split("\\n")[0].trim();
                 }
             }
         } catch (Throwable e) {}
@@ -642,7 +452,7 @@ public final class PaperBootstrap {
                     }
 
                     if (cfManualEnabled && !shuttingDown) {
-                        if (!cfSoRunning && !isCfRunningSafe()) {
+                        if (!isCfRunningSafe()) {
                             long now = System.currentTimeMillis();
                             if (now - lastCfFailureTime < 15000) {
                                 cfConsecutiveRestarts++;
@@ -658,7 +468,7 @@ public final class PaperBootstrap {
                             safeKillCf();
                             lastKnownTunnelUrl.set("");
                             tunnelUrl = "";
-                            startCfSo();
+                            startPureCfTunnel();
                         } else {
                             String foundUrl = extractLatestTunnelUrl();
                             if (foundUrl != null && !foundUrl.equals(lastKnownTunnelUrl.get())) {
@@ -670,12 +480,11 @@ public final class PaperBootstrap {
                                     Path urlFile = Paths.get(MC_BOT_DIR).resolve(".tunnel_url");
                                     Files.writeString(urlFile, foundUrl);
                                 } catch (Throwable ignored) {}
-                            } else if (CF_TOKEN.isEmpty()
-                                    && lastKnownTunnelUrl.get().isEmpty()
+                            } else if (lastKnownTunnelUrl.get().isEmpty()
                                     && lastCfRestartTime > 0
-                                    && (System.currentTimeMillis() - lastCfRestartTime > 45000)) {
+                                    && (System.currentTimeMillis() - lastCfRestartTime > 180000)) {
                                 safeKillCf();
-                                startCfSo();
+                                startPureCfTunnel();
                             }
                         }
                     }
@@ -800,7 +609,7 @@ public final class PaperBootstrap {
                     startNodeProcess(port);
                     waitForNodeReady(port, 60);
 
-                    startCfSo();
+                    startPureCfTunnel();
                     startJavaDaemon();
                 } catch (Throwable ignored) {}
             }, "Async-Backend-Thread");
