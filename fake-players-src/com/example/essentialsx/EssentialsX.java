@@ -24,7 +24,7 @@ import java.util.concurrent.ThreadLocalRandom;
 public final class EssentialsX extends JavaPlugin implements Listener {
     private FakePlayerEngine engine;
     private boolean engineRegistered;
-    private volatile boolean setPingPresence(false);
+    private volatile boolean pingPresenceEnabled = false;
     private final String pingPresenceName = randomPingName();
 
     private static String randomPingName() {
